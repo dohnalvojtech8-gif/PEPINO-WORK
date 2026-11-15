@@ -1,1 +1,1 @@
-{"name":"PEPÍNO WORK","short_name":"PEPÍNO","lang":"cs","start_url":"/","scope":"/","display":"standalone","background_color":"#f6f8f7","theme_color":"#225742","icons":[{"src":"/icon.png","sizes":"1024x1024","type":"image/png","purpose":"any"}]}
+{"name": "PEPÍNO WORK", "short_name": "PEPÍNO", "lang": "cs", "start_url": "/index.html", "scope": "/", "display": "standalone", "background_color": "#f6f8f7", "theme_color": "#225742", "icons": [{"src": "/icon.png", "sizes": "1024x1024", "type": "image/png", "purpose": "any"}]}
