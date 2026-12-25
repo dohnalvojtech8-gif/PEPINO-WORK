@@ -23,6 +23,7 @@
 
 <nav id="tabs" aria-label="Části aplikace">
   <button data-tab="beat">Beat</button>
+  <button data-tab="sounds">Zvuky</button>
   <button data-tab="text">Text</button>
   <button data-tab="mix">Skladba</button>
 </nav>
@@ -63,6 +64,30 @@
     <div id="genres" class="choices" role="group" aria-label="Žánr"></div>
     <h3>Kolik slabik</h3>
     <div id="density" class="choices" role="group" aria-label="Hustota slabik"></div>
+  </section>
+
+  <section id="sounds" class="tab" aria-labelledby="sounds-h">
+    <h2 id="sounds-h">Zvuky</h2>
+    <p id="sounds-note"></p>
+    <div id="categories" role="group" aria-label="Druh zvuku"></div>
+    <div id="pads"></div>
+    <div id="picked" hidden>
+      <strong id="picked-name"></strong>
+      <button id="to-beat" class="main">Přidat do beatu</button>
+      <button id="to-song">Vložit do skladby</button>
+      <button id="delete-sound">Smazat zvuk</button>
+    </div>
+    <label class="button" for="own-sound">Přidat vlastní zvuky</label>
+    <input id="own-sound" type="file" multiple accept="audio/*,.mp3,.m4a,.wav,.aac,.ogg,.flac" class="hidden">
+
+    <div id="sequencer">
+      <h3>Tvůj beat</h3>
+      <p>Klepnutím do políček určíš, kdy zvuk zazní. Barvy jsou čtyři doby taktu.</p>
+      <div id="kits" class="choices" role="group" aria-label="Hotové sady"></div>
+      <div id="pages" class="row" role="group" aria-label="Takt beatu"></div>
+      <div id="tracks"></div>
+      <button id="clear-beat">Začít s prázdným beatem</button>
+    </div>
   </section>
 
   <section id="text" class="tab" aria-labelledby="title">

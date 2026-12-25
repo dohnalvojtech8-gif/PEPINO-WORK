@@ -4,8 +4,8 @@
 export const GENRES = {
   rap: { name: 'Rap', bpm: 90, rate: 4.5, verse: 16, chorus: 8, beat: 'boombap' },
   trap: { name: 'Trap', bpm: 140, rate: 5, verse: 16, chorus: 8, beat: 'trap' },
-  drill: { name: 'Drill', bpm: 142, rate: 5.6, verse: 16, chorus: 8, beat: 'trap' },
-  rnb: { name: 'R&B', bpm: 78, rate: 3.3, verse: 8, chorus: 8, beat: 'boombap' },
+  drill: { name: 'Drill', bpm: 142, rate: 5.6, verse: 16, chorus: 8, beat: 'drill' },
+  rnb: { name: 'R&B', bpm: 78, rate: 3.3, verse: 8, chorus: 8, beat: 'rnb' },
   pop: { name: 'Pop', bpm: 110, rate: 3.4, verse: 8, chorus: 8, beat: 'four' },
   rock: { name: 'Rock', bpm: 120, rate: 3.2, verse: 8, chorus: 8, beat: 'rock' },
 };

@@ -2,8 +2,9 @@ import { syllabify } from './syllables.js';
 import { GENRES, DENSITY, barSeconds, beatCounts, clampBpm, rateLine, targetSyllables } from './flow.js';
 import { detectTempo, tapTempo } from './tempo.js';
 import { parseLink, spotifySource, youtubeSource } from './sources.js';
-import { renderDrums } from './drums.js';
-import { audioContext, createEngine, renderSong, takeSpan } from './engine.js';
+import { KITS, beatSteps, copyBeat, renderDrums } from './drums.js';
+import { GALLERY, createSoundLoader, soundName } from './sounds.js';
+import { audioContext, createEngine, playSample, renderSong, takeSpan } from './engine.js';
 import { deleteBlob, loadBlob, loadState, saveBlob, saveState } from './store.js';
 
 const $ = (id) => document.getElementById(id);
@@ -40,6 +41,7 @@ function newSong(title, lines) {
     bpmSet: false, // true, jakmile tempo pochází z beatu nebo od uživatele
     offset: 0, // čas prvního taktu textu
     beat: { type: 'drums' },
+    pattern: null, // vlastní beat; null = sada podle žánru
     parts: [newPart('verse', 'rap', lines), newPart('chorus', 'rap')],
     takes: [],
     mix: { beat: 0.8, voice: 1, room: 0.15, from: 0, to: null, fade: false },
@@ -57,6 +59,7 @@ const state = loadState() ?? {
     ]),
   ],
 };
+state.sounds ??= []; // vlastní zvuky [{ id, name }]
 state.current ??= state.songs[0].id;
 let song = state.songs.find((s) => s.id === state.current) ?? state.songs[0];
 
@@ -111,6 +114,12 @@ let beatBuffer = null;
 let external = null; // YouTube nebo Spotify
 let loadToken = 0;
 
+const sounds = createSoundLoader(
+  (data) => audioContext().decodeAudioData(data),
+  (id) => loadBlob(`sound-${id}`),
+);
+const currentBeat = () => song.pattern ?? KITS[GENRES[song.genre].beat];
+
 const mixable = () => song.beat.type === 'drums' || song.beat.type === 'file';
 const lyricBars = () => song.parts.reduce((n, p) => n + p.bars.length, 0);
 
@@ -138,7 +147,7 @@ function project() {
     mix: song.mix,
     takes: liveTakes().map((take) => {
       if (!viewCache.has(take)) viewCache.set(take, {});
-      return Object.assign(viewCache.get(take), take, { buffer: buffers.get(take.id) });
+      return Object.assign(viewCache.get(take), take, { buffer: buffers.get(take.id), dry: Boolean(take.sound) });
     }),
   };
 }
@@ -148,7 +157,7 @@ const player = () => (mixable() ? engine : external);
 
 async function refreshDrums() {
   const token = ++loadToken;
-  const loop = await renderDrums(GENRES[song.genre].beat, song.bpm, 44100);
+  const loop = await renderDrums(currentBeat(), song.bpm, 44100, sounds.get);
   if (token !== loadToken) return false;
   beatBuffer = loop;
   return true;
@@ -200,6 +209,7 @@ async function openBeat() {
   drawSource();
   drawTransport();
   drawMix();
+  drawSounds();
 }
 
 async function loadTakes() {
@@ -207,6 +217,10 @@ async function loadTakes() {
   for (const take of owner.takes) {
     if (buffers.has(take.id)) continue;
     try {
+      if (take.sound) {
+        buffers.set(take.id, await sounds.get(take.sound));
+        continue;
+      }
       const blob = await loadBlob(`take-${take.id}`);
       if (blob) buffers.set(take.id, await audioContext().decodeAudioData(await blob.arrayBuffer()));
     } catch {
@@ -279,7 +293,7 @@ function drawSource(status) {
   $('source-note').textContent =
     status ??
     {
-      drums: 'Hraje vestavěný beat podle zvoleného žánru.',
+      drums: song.pattern ? 'Hraje tvůj beat z části Zvuky.' : 'Hraje vestavěný beat podle žánru. Upravíš ho v části Zvuky.',
       file: detected
         ? `${name}: vyšlo mi ${decimal(detected)} BPM. Když to sedí na půl nebo dvakrát, oprav to tlačítky ½× a 2×.`
         : `${name}: tempo se nepodařilo poznat, vyťukej ho.`,
@@ -295,7 +309,7 @@ let drumTimer;
 function setBpm(value, manual = true) {
   if (!Number.isFinite(value)) return drawTempo();
   const next = Math.round(clampBpm(value) * 10) / 10;
-  if (next !== song.bpm && song.takes.length && song.beat.type === 'drums')
+  if (next !== song.bpm && song.takes.some((t) => !t.sound) && song.beat.type === 'drums')
     toast(`Hlas je nahraný v tempu ${decimal(song.bpm)} BPM, v novém tempu nebude sedět.`);
   song.bpm = next;
   if (manual) song.bpmSet = true;
@@ -619,7 +633,11 @@ function wave(buffer, color) {
     peaks(canvas, buffer, color);
     waves.set(buffer, canvas);
   }
-  return waves.get(buffer);
+  // Jeden zvuk může být ve skladbě víckrát, každý pás potřebuje vlastní kopii.
+  const source = waves.get(buffer);
+  const copy = el('canvas', { width: source.width, height: source.height });
+  copy.getContext('2d').drawImage(source, 0, 0);
+  return copy;
 }
 
 const place = (node, from, to, total) => {
@@ -637,7 +655,7 @@ function drawMix() {
     : 'Do skladby jde spojit jen beat ze souboru nebo vestavěný beat. Zvuk z YouTube a Spotify aplikace číst nesmí, takže k němu můžeš psát a zkoušet, ale ne nahrávat. Soubor s beatem přidáš v části Beat.';
   if (!mixable()) return;
   drawLanes();
-  $('takes').replaceChildren(...song.takes.map(drawTake));
+  $('takes').replaceChildren(...song.takes.map((t) => drawTake(t)));
   for (const key of ['beat', 'voice', 'room']) $(`mix-${key}`).value = song.mix[key];
   $('mix-fade').checked = song.mix.fade;
 }
@@ -650,7 +668,7 @@ function drawLanes() {
   if (beatBuffer) {
     if (song.beat.type === 'file') beatLane.append(place(wave(beatBuffer, '#ffd23f'), 0, beatBuffer.duration, total));
     else {
-      // Smyčka se opakuje, stačí jeden takt jako vzor.
+      // Smyčka se opakuje, stačí jednou jako vzor.
       const url = wave(beatBuffer, '#ffd23f').toDataURL();
       beatLane.style.background = `var(--raised) url(${url}) 0 0 / ${(beatBuffer.duration / total) * 100}% 100%`;
     }
@@ -686,10 +704,12 @@ function takeChanged() {
   engine.refresh();
 }
 
-function drawTake(take, index) {
+function drawTake(take) {
   const buffer = buffers.get(take.id);
   const head = [
-    el('strong', { textContent: `Hlas ${index + 1}` }),
+    el('strong', {
+      textContent: take.sound ? soundName(take.sound, state.sounds) : `Hlas ${song.takes.filter((t) => !t.sound).indexOf(take) + 1}`,
+    }),
     el('button', { textContent: 'Smazat', onclick: () => deleteTake(take) }),
   ];
   if (!buffer)
@@ -766,7 +786,7 @@ function deleteTake(take) {
     },
     () => {
       buffers.delete(take.id);
-      deleteBlob(`take-${take.id}`).catch(() => {});
+      if (!take.sound) deleteBlob(`take-${take.id}`).catch(() => {});
     },
   );
 }
@@ -833,6 +853,306 @@ $('export').onclick = async () => {
   button.textContent = 'Vytvořit skladbu';
 };
 
+// --- Zvuky a vlastní beat ----------------------------------------------------
+
+const OWN = 'Moje';
+let category = '808';
+let picked = null; // zvolený zvuk z galerie
+let page = 0; // zobrazený takt beatu
+let openTrack = null; // řada s rozbaleným nastavením
+let litStep = -1;
+let stepButtons = []; // { node, step } pro rozsvěcení při hraní
+
+async function hear(id, volume, pitch) {
+  try {
+    playSample(await sounds.get(id), volume, pitch);
+  } catch (error) {
+    toast(error.message || 'Zvuk se nepodařilo přehrát.');
+  }
+}
+
+function drawSounds() {
+  $('sounds-note').textContent = mixable()
+    ? 'Klepnutím si zvuk poslechneš a vybereš.'
+    : 'Klepnutím si zvuk poslechneš. K odkazu z YouTube nebo Spotify ho přidat nejde, na to zvol v části Beat vestavěný beat nebo soubor.';
+  $('categories').replaceChildren(
+    ...[...Object.keys(GALLERY), OWN].map((name) =>
+      el('button', {
+        textContent: name,
+        ariaPressed: String(name === category),
+        onclick: () => {
+          category = name;
+          picked = null;
+          const { scrollLeft } = $('categories');
+          drawSounds();
+          $('categories').scrollLeft = scrollLeft;
+        },
+      }),
+    ),
+  );
+  const shown = GALLERY[category] ?? state.sounds;
+  $('pads').replaceChildren(
+    ...shown.map(({ id, name }) =>
+      el('button', {
+        textContent: name,
+        ariaPressed: String(id === picked),
+        onclick: () => {
+          hear(id);
+          picked = id;
+          drawSounds();
+        },
+      }),
+    ),
+  );
+  if (!shown.length)
+    $('pads').replaceWith(el('p', { id: 'pads', textContent: 'Sem si přidáš zvuky stažené z internetu nebo vlastní nahrávky.' }));
+  else if ($('pads').tagName === 'P') {
+    $('pads').replaceWith(el('div', { id: 'pads' }));
+    return drawSounds();
+  }
+  $('picked').hidden = !picked;
+  $('picked-name').textContent = picked ? soundName(picked, state.sounds) : '';
+  $('to-beat').hidden = song.beat.type !== 'drums';
+  $('to-song').hidden = !mixable();
+  $('delete-sound').hidden = category !== OWN;
+  $('sequencer').hidden = song.beat.type !== 'drums';
+  drawBeat();
+}
+
+/** Změní beat; první úprava si ze sady udělá vlastní kopii. */
+function editBeat(change) {
+  song.pattern ??= copyBeat(currentBeat());
+  change(song.pattern);
+  beatChanged();
+}
+
+let swapTimer;
+function beatChanged() {
+  save();
+  staleResult();
+  drawBeat();
+  drawSource();
+  clearTimeout(swapTimer);
+  const owner = song;
+  swapTimer = setTimeout(async () => {
+    if (owner !== song || song.beat.type !== 'drums' || !(await refreshDrums())) return;
+    engine.swapBeat();
+    drawTransport();
+    drawMix();
+  }, 60);
+}
+
+function replaceBeat(pattern, message) {
+  const owner = song;
+  const before = song.pattern;
+  song.pattern = pattern;
+  page = 0;
+  openTrack = null;
+  beatChanged();
+  if (before)
+    toast(message, () => {
+      owner.pattern = before;
+      if (owner === song) beatChanged();
+      else save();
+    });
+}
+
+function drawBeat() {
+  const beat = currentBeat();
+  const total = beatSteps(beat);
+  page = Math.min(page, total / 16 - 1);
+  $('kits').replaceChildren(
+    ...Object.values(KITS).map((kit) =>
+      el('button', { textContent: kit.name, onclick: () => replaceBeat(copyBeat(kit), `Sada ${kit.name} nahradila tvůj beat.`) }),
+    ),
+  );
+  const pages = [0, 1].slice(0, total / 16).map((n) =>
+    el('button', {
+      textContent: `Takt ${n + 1}`,
+      ariaPressed: String(n === page),
+      onclick: () => {
+        page = n;
+        drawBeat();
+      },
+    }),
+  );
+  pages.push(
+    total === 16
+      ? el('button', {
+          textContent: 'Přidat druhý takt',
+          onclick: () => {
+            page = 1;
+            editBeat((b) => b.tracks.forEach((t) => (t.steps = t.steps.repeat(2).slice(0, 32))));
+          },
+        })
+      : el('button', {
+          textContent: 'Jen jeden takt',
+          onclick: () => {
+            const { tracks } = copyBeat(beat);
+            tracks.forEach((t) => (t.steps = t.steps.slice(0, 16)));
+            replaceBeat({ tracks }, 'Druhý takt je pryč.');
+          },
+        }),
+  );
+  $('pages').replaceChildren(...pages);
+  stepButtons = [];
+  litStep = -1;
+  $('tracks').replaceChildren(...beat.tracks.map((track, i) => drawTrack(track, i, total)));
+}
+
+function drawTrack(track, index, total) {
+  const name = soundName(track.sound, state.sounds);
+  const steps = el('div.steps');
+  for (let i = 0; i < 16; i++) {
+    const step = page * 16 + i;
+    const node = el('button', {
+      ariaLabel: `${name}, krok ${i + 1}`,
+      ariaPressed: String(track.steps[step % track.steps.length] === 'x'),
+      onclick: () => {
+        if (!player()?.playing() && track.steps[step % track.steps.length] !== 'x') hear(track.sound, track.volume, track.pitch);
+        editBeat((b) => {
+          const own = b.tracks[index];
+          const cells = [...own.steps.padEnd(total, own.steps)];
+          cells[step] = cells[step] === 'x' ? '.' : 'x';
+          own.steps = cells.join('');
+        });
+      },
+    });
+    stepButtons.push({ node, step });
+    steps.append(node);
+  }
+  const open = openTrack === index;
+  const row = el(
+    'div.track',
+    {},
+    el(
+      'button',
+      {
+        ariaExpanded: String(open),
+        onclick: () => {
+          if (!open) hear(track.sound, track.volume, track.pitch);
+          openTrack = open ? null : index;
+          drawBeat();
+        },
+      },
+      name,
+      el('span', { textContent: open ? 'Zavřít' : 'Upravit' }),
+    ),
+    steps,
+  );
+  if (open) row.append(trackSettings(track, index));
+  return row;
+}
+
+function trackSettings(track, index) {
+  const volume = el('input', { type: 'range', min: 0, max: 1.2, step: 0.01 });
+  volume.value = track.volume;
+  volume.onchange = () => editBeat((b) => (b.tracks[index].volume = parseFloat(volume.value)));
+  const tone = (label, by) =>
+    el('button', {
+      textContent: label,
+      ariaLabel: by > 0 ? 'Výš o půltón' : 'Níž o půltón',
+      onclick: () => {
+        const pitch = Math.max(-24, Math.min(24, track.pitch + by));
+        editBeat((b) => (b.tracks[index].pitch = pitch));
+        hear(track.sound, track.volume, pitch);
+      },
+    });
+  return el(
+    'div.settings',
+    {},
+    el('label.slider', {}, 'Hlasitost', volume),
+    el('div.tone', {}, el('span', { textContent: `Výška tónu ${track.pitch > 0 ? '+' : ''}${track.pitch}` }), tone('−', -1), tone('+', 1)),
+    el('button', {
+      textContent: 'Odebrat z beatu',
+      onclick: () => {
+        const { tracks } = copyBeat(currentBeat());
+        tracks.splice(index, 1);
+        song.pattern ??= copyBeat(currentBeat());
+        replaceBeat({ tracks }, `${soundName(track.sound, state.sounds)} je pryč z beatu.`);
+      },
+    }),
+  );
+}
+
+$('to-beat').onclick = () => {
+  const sound = picked;
+  editBeat((b) => {
+    const total = beatSteps(b);
+    b.tracks.push({ sound, steps: '.'.repeat(total), volume: 0.8, pitch: 0 });
+  });
+  $('tracks').lastElementChild.scrollIntoView({ block: 'center' });
+  toast('Zvuk je v beatu. Klepni do políček, kdy má hrát.');
+};
+
+$('to-song').onclick = async () => {
+  const owner = song;
+  const sound = picked;
+  const start = Math.max(0, engine.time());
+  try {
+    const buffer = await sounds.get(sound);
+    const take = { id: uid(), sound, start, trimStart: 0, trimEnd: 0, volume: 0.8, muted: false };
+    buffers.set(take.id, buffer);
+    owner.takes.push(take);
+  } catch (error) {
+    return toast(error.message);
+  }
+  if (owner !== song) return save();
+  takeChanged();
+  toast(`Vloženo na ${clockText(start)}. Posuneš to v části Skladba.`);
+};
+
+$('clear-beat').onclick = () => {
+  song.pattern ??= copyBeat(currentBeat());
+  replaceBeat({ tracks: [] }, 'Beat je prázdný. Vyber zvuk a přidej ho.');
+};
+
+$('own-sound').onchange = async () => {
+  const files = [...$('own-sound').files];
+  $('own-sound').value = '';
+  let failed = 0;
+  for (const file of files) {
+    try {
+      const buffer = await audioContext().decodeAudioData(await file.arrayBuffer());
+      const id = `own-${uid()}`;
+      await saveBlob(`sound-${id}`, file);
+      sounds.put(id, buffer);
+      state.sounds.push({ id, name: file.name.replace(/\.[^.]+$/, '') });
+      picked = id;
+    } catch {
+      failed++;
+    }
+  }
+  if (!files.length) return;
+  category = OWN;
+  save();
+  drawSounds();
+  toast(failed ? `Nepodařilo se načíst: ${failed}. Zkus MP3, M4A nebo WAV.` : 'Přidáno mezi tvoje zvuky.');
+};
+
+$('delete-sound').onclick = () => {
+  const id = picked;
+  const used = state.songs.some((s) => s.pattern?.tracks.some((t) => t.sound === id) || s.takes.some((t) => t.sound === id));
+  if (used) return toast('Tenhle zvuk používáš v některém textu, nejdřív ho odeber tam.');
+  const index = state.sounds.findIndex((s) => s.id === id);
+  const [gone] = state.sounds.splice(index, 1);
+  picked = null;
+  save();
+  drawSounds();
+  toast(
+    `Zvuk ${gone.name} smazán.`,
+    () => {
+      state.sounds.splice(index, 0, gone);
+      save();
+      drawSounds();
+    },
+    () => {
+      sounds.forget(id);
+      deleteBlob(`sound-${id}`).catch(() => {});
+    },
+  );
+};
+
 // --- Ovládání dole -----------------------------------------------------------
 
 function drawTransport() {
@@ -842,11 +1162,11 @@ function drawTransport() {
   $('play').disabled = live || (mixable() ? !beatBuffer : !external);
   $('rec').textContent = live ? 'Dokončit nahrávání' : 'Nahrát hlas';
   $('rec').classList.toggle('live', live);
-  for (const id of ['songs', 'new-song', 'delete-song', 'use-drums', 'file', 'export', 'bpm', 'bpm-up', 'bpm-down', 'bpm-half', 'bpm-double', 'tap'])
+  for (const id of ['songs', 'new-song', 'delete-song', 'use-drums', 'file', 'export', 'bpm', 'bpm-up', 'bpm-down', 'bpm-half', 'bpm-double', 'tap', 'to-song'])
     $(id).disabled = live;
   $('link-form').querySelector('button').disabled = live;
   $('text-start').hidden = live || !playing;
-  $('genres').inert = $('density').inert = live;
+  $('genres').inert = $('density').inert = $('sequencer').inert = live;
   if (playing) requestAnimationFrame(tick);
   else drawPosition();
 }
@@ -940,6 +1260,12 @@ function drawPosition() {
     chip?.classList.add('on');
   }
   lit = { row, chip };
+
+  const step = playing && song.beat.type === 'drums' && t >= 0 ? Math.floor((t * song.bpm) / 15 + 1e-6) % beatSteps(currentBeat()) : -1;
+  if (step !== litStep) {
+    litStep = step;
+    stepButtons.forEach((b) => b.node.classList.toggle('on', b.step === step));
+  }
   return playing;
 }
 let ticking = false;
@@ -1018,6 +1344,7 @@ function drawAll() {
   drawLyrics();
   drawMix();
   drawSource();
+  drawSounds();
   drawTransport();
 }
 

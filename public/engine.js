@@ -1,7 +1,7 @@
 // Přehrávání beatu spolu s hlasem, nahrávání a vykreslení hotové skladby.
 //
 // Projekt: { beat: AudioBuffer|null, loop, bpm, end, repeat,
-//            takes: [{ buffer, start, trimStart, trimEnd, volume, muted }],
+//            takes: [{ buffer, start, trimStart, trimEnd, volume, muted, dry }],  (dry = bez úprav hlasu)
 //            mix: { beat, voice, room } }
 import { encodeWav } from './wav.js';
 
@@ -32,6 +32,16 @@ function roomImpulse(ctx) {
     for (let i = 0; i < length; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / length) ** 3;
   }
   return impulse;
+}
+
+function startBeat(ctx, beat, loop, to, when, from) {
+  if (!beat || (!loop && from >= beat.duration)) return null;
+  const source = ctx.createBufferSource();
+  source.buffer = beat;
+  source.loop = loop;
+  source.connect(to);
+  source.start(when, loop ? from % beat.duration : from);
+  return source;
 }
 
 /** Zapojí celý projekt; stejně pro poslech i pro uložení. */
@@ -68,14 +78,8 @@ function connect(ctx, project, when, from) {
 
   const sources = [];
   const { beat, loop } = project;
-  if (beat && (loop || from < beat.duration)) {
-    const source = ctx.createBufferSource();
-    source.buffer = beat;
-    source.loop = loop;
-    source.connect(beatGain);
-    source.start(when, loop ? from % beat.duration : from);
-    sources.push(source);
-  }
+  const beatSource = startBeat(ctx, beat, loop, beatGain, when, from);
+  if (beatSource) sources.push(beatSource);
   const takeGains = new Map();
   for (const take of project.takes) {
     const span = takeSpan(take);
@@ -83,13 +87,13 @@ function connect(ctx, project, when, from) {
     if (begin >= span.to) continue;
     const source = ctx.createBufferSource();
     source.buffer = take.buffer;
-    const node = gain(take.muted ? 0 : take.volume, voiceIn);
+    const node = gain(take.muted ? 0 : take.volume, take.dry ? out : voiceIn);
     source.connect(node);
     source.start(when + begin - from, begin - take.start, span.to - begin);
     sources.push(source);
     takeGains.set(take, node);
   }
-  return { out, sources, beatGain, voiceGain, roomGain, takeGains };
+  return { out, sources, beatSource, beatGain, voiceGain, roomGain, takeGains };
 }
 
 export function createEngine(getProject, onChange) {
@@ -233,6 +237,16 @@ export function createEngine(getProject, onChange) {
     },
     /** Po změně střihu nebo beatu přehraje dál s novým nastavením. */
     refresh: () => graph && !recording && start(Math.max(0, time())),
+    /** Vymění upravený beat ve stejném tempu bez přerušení. */
+    swapBeat: () => {
+      if (!graph || recording) return;
+      const ctx = audioContext();
+      const when = Math.max(startedAt, ctx.currentTime + 0.03);
+      const { beat, loop } = getProject();
+      graph.beatSource?.stop(when);
+      graph.beatSource = startBeat(ctx, beat, loop, graph.beatGain, when, origin + when - startedAt);
+      if (graph.beatSource) graph.sources.push(graph.beatSource);
+    },
     /** Hlasitosti se mění plynule za běhu. */
     updateLevels: () => {
       if (!graph) return;
@@ -245,6 +259,22 @@ export function createEngine(getProject, onChange) {
       graph.takeGains.forEach((node, take) => set(node, take.muted ? 0 : take.volume));
     },
   };
+}
+
+let preview = null;
+/** Krátce přehraje jeden zvuk z galerie. */
+export function playSample(buffer, volume = 0.8, pitch = 0) {
+  const ctx = audioContext();
+  ctx.resume();
+  preview?.stop();
+  const source = ctx.createBufferSource();
+  const gain = ctx.createGain();
+  source.buffer = buffer;
+  source.playbackRate.value = 2 ** (pitch / 12);
+  gain.gain.value = volume;
+  source.connect(gain).connect(ctx.destination);
+  source.start();
+  preview = source;
 }
 
 /** Vykreslí úsek skladby do WAV. */

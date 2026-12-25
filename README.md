@@ -17,7 +17,8 @@ Statická aplikace bez sestavení, vše je v `public/`.
 | `sources.js` | vložené přehrávače YouTube a Spotify |
 | `engine.js` | přehrávání beatu s hlasem, nahrávání a uložení skladby |
 | `recorder-worklet.js` | snímání mikrofonu přesně podle hodin zvuku |
-| `drums.js` | vestavěné beaty |
+| `drums.js` | hotové sady a vykreslení beatu |
+| `sounds.js` | galerie zvuků; původ a licence v `sounds/CREDITS.md` |
 | `wav.js` | zápis do WAV |
 | `store.js` | ukládání v prohlížeči |
 | `app.js` | obrazovka |

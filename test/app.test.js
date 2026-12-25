@@ -3,6 +3,9 @@ import assert from 'node:assert/strict';
 import { splitWord, syllabify } from '../public/syllables.js';
 import { beatCounts, targetSyllables, rateLine } from '../public/flow.js';
 import { detectTempo, tapTempo } from '../public/tempo.js';
+import { existsSync, readdirSync } from 'node:fs';
+import { KITS, beatSteps } from '../public/drums.js';
+import { GALLERY, isBuiltIn } from '../public/sounds.js';
 import { parseLink } from '../public/sources.js';
 
 test('česká slova', () => {
@@ -73,4 +76,18 @@ test('ťukání a odkazy', () => {
     assert.deepEqual(parseLink(l), yt);
   assert.equal(parseLink('https://open.spotify.com/intl-cs/track/11dFghVXANMlKmJXsNCbNl?si=1').id, 'spotify:track:11dFghVXANMlKmJXsNCbNl');
   assert.equal(parseLink('https://example.com'), null);
+});
+
+test('galerie a sady', () => {
+  const dir = new URL('../public/sounds/', import.meta.url);
+  const ids = Object.values(GALLERY).flat().map((s) => s.id);
+  assert.equal(new Set(ids).size, ids.length);
+  for (const id of ids) assert.ok(existsSync(new URL(`${id}.wav`, dir)), id);
+  assert.equal(readdirSync(dir).filter((f) => f.endsWith('.wav')).length, ids.length);
+  for (const kit of Object.values(KITS)) {
+    for (const t of kit.tracks) {
+      assert.ok(isBuiltIn(t.sound), t.sound);
+      assert.equal(t.steps.length, beatSteps(kit), `${kit.name}: ${t.sound}`);
+    }
+  }
 });
