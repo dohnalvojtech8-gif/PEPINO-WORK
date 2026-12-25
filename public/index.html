@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Slabikář</title>
+<meta name="description" content="Zápisník na texty, který tě podle beatu vede slabiku po slabice.">
+<meta name="theme-color" content="#1b1720">
+<meta name="apple-mobile-web-app-title" content="Slabikář">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@100..125,400..900&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>Slabikář</h1>
+  <select id="songs" aria-label="Vybrat text"></select>
+  <button id="new-song">Nový text</button>
+</header>
+
+<nav id="tabs" aria-label="Části aplikace">
+  <button data-tab="beat">Beat</button>
+  <button data-tab="text">Text</button>
+  <button data-tab="mix">Skladba</button>
+</nav>
+
+<!-- Přehrávač je mimo záložky, protože YouTube musí být při hraní vidět. -->
+<div id="player" hidden></div>
+<p id="notice" role="alert" hidden></p>
+
+<main>
+  <section id="beat" class="tab" aria-labelledby="beat-h">
+    <h2 id="beat-h">Beat</h2>
+    <form id="link-form">
+      <label for="link">Odkaz z YouTube nebo Spotify</label>
+      <div class="row">
+        <input id="link" inputmode="url" autocomplete="off" placeholder="https://youtu.be/…">
+        <button class="main">Načíst</button>
+      </div>
+    </form>
+    <div class="row">
+      <label class="button" for="file">Nahrát soubor</label>
+      <input id="file" type="file" accept="audio/*,.mp3,.m4a,.wav,.aac,.ogg,.flac" class="hidden">
+      <button id="use-drums">Vestavěný beat</button>
+    </div>
+    <p id="source-note"></p>
+
+    <h3>Tempo</h3>
+    <div class="tempo">
+      <button id="bpm-down" aria-label="Zpomalit o 1">−</button>
+      <label><input id="bpm" type="number" inputmode="decimal" min="50" max="200" step="any"><span>BPM</span></label>
+      <button id="bpm-up" aria-label="Zrychlit o 1">+</button>
+      <button id="bpm-half">½×</button>
+      <button id="bpm-double">2×</button>
+    </div>
+    <button id="tap">Ťukej do rytmu</button>
+    <p id="tap-note">První ťuk dej na první dobu. Stačí čtyři.</p>
+
+    <h3>Žánr</h3>
+    <div id="genres" class="choices" role="group" aria-label="Žánr"></div>
+    <h3>Kolik slabik</h3>
+    <div id="density" class="choices" role="group" aria-label="Hustota slabik"></div>
+  </section>
+
+  <section id="text" class="tab" aria-labelledby="title">
+    <input id="title" aria-label="Název textu" placeholder="Název" autocomplete="off">
+    <p id="guide"></p>
+    <div id="legend" aria-label="Barvy čtyř dob taktu"><span>1. doba</span><span>2. doba</span><span>3. doba</span><span>4. doba</span></div>
+    <div id="lyrics"></div>
+    <div class="row">
+      <button id="add-verse">Přidat sloku</button>
+      <button id="add-chorus">Přidat refrén</button>
+      <button id="copy">Kopírovat text</button>
+      <button id="delete-song">Smazat text</button>
+    </div>
+  </section>
+
+  <section id="mix" class="tab" aria-labelledby="mix-h">
+    <h2 id="mix-h">Skladba</h2>
+    <p id="mix-note"></p>
+    <div id="studio">
+      <div id="timeline"><div id="lanes"></div><div id="playhead"></div></div>
+      <div id="takes"></div>
+      <h3>Hlasitost</h3>
+      <label class="slider">Beat <input type="range" id="mix-beat" min="0" max="1.2" step="0.01"></label>
+      <label class="slider">Hlas <input type="range" id="mix-voice" min="0" max="2" step="0.01"></label>
+      <label class="slider">Ozvěna hlasu <input type="range" id="mix-room" min="0" max="0.8" step="0.01"></label>
+      <h3>Střih skladby</h3>
+      <label class="slider">Začátek <output id="from-out"></output><input type="range" id="mix-from" min="0" step="0.1"></label>
+      <label class="slider">Konec <output id="to-out"></output><input type="range" id="mix-to" min="0" step="0.1"></label>
+      <label class="check"><input type="checkbox" id="mix-fade"> Na konci zeslabit do ticha</label>
+      <button id="export" class="main">Vytvořit skladbu</button>
+      <div id="result" hidden></div>
+    </div>
+  </section>
+</main>
+
+<div id="toast" role="status" hidden><span></span><button></button></div>
+
+<footer>
+  <button id="play" class="main">Pustit</button>
+  <button id="rec">Nahrát hlas</button>
+  <div id="lights" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+  <output id="clock">0:00</output>
+  <button id="text-start">Text začíná teď</button>
+</footer>
+
+<dialog id="word">
+  <form method="dialog">
+    <h2>Rozdělit slovo</h2>
+    <label for="split">Mezi slabiky dej pomlčku</label>
+    <input id="split" autocomplete="off" autocapitalize="off" spellcheck="false">
+    <p id="split-error" role="alert"></p>
+    <div class="row">
+      <button value="save" class="main">Uložit</button>
+      <button value="cancel" type="button" id="split-cancel">Zrušit</button>
+    </div>
+  </form>
+</dialog>
+<script type="module" src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,263 @@
+// Přehrávání beatu spolu s hlasem, nahrávání a vykreslení hotové skladby.
+//
+// Projekt: { beat: AudioBuffer|null, loop, bpm, end, repeat,
+//            takes: [{ buffer, start, trimStart, trimEnd, volume, muted }],
+//            mix: { beat, voice, room } }
+import { encodeWav } from './wav.js';
+
+let context;
+export function audioContext() {
+  if (!context) {
+    context = new (window.AudioContext || window.webkitAudioContext)();
+    sessionType('playback');
+  }
+  return context;
+}
+
+// Na iPhonu by jinak zvuk umlčel přepínač tichého režimu.
+function sessionType(type) {
+  if (navigator.audioSession) navigator.audioSession.type = type;
+}
+
+export const takeSpan = (take) => ({
+  from: take.start + take.trimStart,
+  to: take.start + take.buffer.duration - take.trimEnd,
+});
+
+function roomImpulse(ctx) {
+  const length = Math.round(ctx.sampleRate * 1.4);
+  const impulse = ctx.createBuffer(2, length, ctx.sampleRate);
+  for (let c = 0; c < 2; c++) {
+    const data = impulse.getChannelData(c);
+    for (let i = 0; i < length; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / length) ** 3;
+  }
+  return impulse;
+}
+
+/** Zapojí celý projekt; stejně pro poslech i pro uložení. */
+function connect(ctx, project, when, from) {
+  const gain = (value, to) => {
+    const node = ctx.createGain();
+    node.gain.value = value;
+    node.connect(to);
+    return node;
+  };
+  const out = ctx.createGain();
+  const limiter = ctx.createDynamicsCompressor();
+  limiter.threshold.value = -3;
+  limiter.ratio.value = 20;
+  limiter.attack.value = 0.002;
+  limiter.release.value = 0.1;
+  out.connect(limiter).connect(ctx.destination);
+
+  const beatGain = gain(project.mix.beat, out);
+  const voiceGain = gain(project.mix.voice, out);
+  const room = ctx.createConvolver();
+  room.buffer = roomImpulse(ctx);
+  room.connect(voiceGain);
+  const roomGain = gain(project.mix.room, room);
+  const voiceIn = ctx.createBiquadFilter();
+  voiceIn.type = 'highpass';
+  voiceIn.frequency.value = 90;
+  const leveler = ctx.createDynamicsCompressor();
+  leveler.threshold.value = -22;
+  leveler.ratio.value = 3;
+  voiceIn.connect(leveler);
+  leveler.connect(voiceGain);
+  leveler.connect(roomGain);
+
+  const sources = [];
+  const { beat, loop } = project;
+  if (beat && (loop || from < beat.duration)) {
+    const source = ctx.createBufferSource();
+    source.buffer = beat;
+    source.loop = loop;
+    source.connect(beatGain);
+    source.start(when, loop ? from % beat.duration : from);
+    sources.push(source);
+  }
+  const takeGains = new Map();
+  for (const take of project.takes) {
+    const span = takeSpan(take);
+    const begin = Math.max(span.from, from);
+    if (begin >= span.to) continue;
+    const source = ctx.createBufferSource();
+    source.buffer = take.buffer;
+    const node = gain(take.muted ? 0 : take.volume, voiceIn);
+    source.connect(node);
+    source.start(when + begin - from, begin - take.start, span.to - begin);
+    sources.push(source);
+    takeGains.set(take, node);
+  }
+  return { out, sources, beatGain, voiceGain, roomGain, takeGains };
+}
+
+export function createEngine(getProject, onChange) {
+  let graph = null;
+  let startedAt = 0; // čas zvuku, kdy zazní pozice `origin`
+  let origin = 0;
+  let timer = null;
+  let recording = null;
+
+  const time = () => (graph ? origin + audioContext().currentTime - startedAt : origin);
+
+  function silence() {
+    if (!graph) return;
+    clearInterval(timer);
+    graph.sources.forEach((s) => s.stop());
+    graph.out.disconnect();
+    graph = null;
+  }
+
+  function start(from, delay = 0.06) {
+    silence();
+    const ctx = audioContext();
+    ctx.resume();
+    origin = from;
+    startedAt = ctx.currentTime + delay;
+    graph = connect(ctx, getProject(), startedAt, from);
+    timer = setInterval(() => {
+      const { end, repeat } = getProject();
+      if (recording || !end || time() < end) return;
+      if (repeat) start(0);
+      else {
+        silence();
+        origin = 0;
+        onChange();
+      }
+    }, 50);
+    onChange();
+  }
+
+  function pause() {
+    const t = Math.max(0, time());
+    silence();
+    origin = t;
+    onChange();
+  }
+
+  function click(ctx, when, high) {
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.frequency.value = high ? 1500 : 1000;
+    gain.gain.setValueAtTime(0.4, when);
+    gain.gain.exponentialRampToValueAtTime(0.001, when + 0.06);
+    osc.connect(gain).connect(ctx.destination);
+    osc.start(when);
+    osc.stop(when + 0.07);
+  }
+
+  /** Odpočítá čtyři doby a nahrává od aktuální pozice. */
+  async function record() {
+    const from = Math.max(0, time());
+    silence();
+    origin = from;
+    const ctx = audioContext();
+    ctx.resume();
+    sessionType('play-and-record');
+    const session = { chunks: [], frame: null, from };
+    recording = session;
+    onChange();
+    try {
+      session.stream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
+      });
+      await ctx.audioWorklet.addModule('recorder-worklet.js');
+      if (recording !== session) return closeMic(session); // mezitím zrušeno
+      await ctx.resume();
+    } catch (error) {
+      closeMic(session);
+      if (recording === session) recording = null;
+      onChange();
+      throw error;
+    }
+    session.input = ctx.createMediaStreamSource(session.stream);
+    session.node = new AudioWorkletNode(ctx, 'recorder', { channelCount: 1, channelCountMode: 'explicit' });
+    session.sink = ctx.createGain();
+    session.sink.gain.value = 0;
+    session.input.connect(session.node).connect(session.sink).connect(ctx.destination);
+    session.node.port.onmessage = ({ data }) => {
+      session.frame ??= data.frame;
+      session.chunks.push(data.samples);
+    };
+    const beat = 60 / getProject().bpm;
+    for (let i = 0; i < 4; i++) click(ctx, ctx.currentTime + 0.15 + i * beat, i === 0);
+    start(from, 0.15 + 4 * beat);
+  }
+
+  function closeMic(session) {
+    session.input?.disconnect();
+    session.node?.disconnect();
+    session.sink?.disconnect();
+    session.stream?.getTracks().forEach((t) => t.stop());
+    sessionType('playback');
+  }
+
+  /** Vrátí { start, blob } nebo null, když se nic nenahrálo. */
+  function finishRecording() {
+    const session = recording;
+    if (!session) return null;
+    const ctx = audioContext();
+    const beganAt = startedAt;
+    recording = null;
+    closeMic(session);
+    silence();
+    origin = session.from;
+    onChange();
+    if (session.frame === null) return null;
+
+    const samples = new Float32Array(session.chunks.reduce((n, c) => n + c.length, 0));
+    session.chunks.reduce((at, c) => (samples.set(c, at), at + c.length), 0);
+    // Zpěvák slyší beat se zpožděním výstupu a mikrofon přidá své vlastní.
+    const latency = (ctx.outputLatency || ctx.baseLatency || 0) + (session.stream.getAudioTracks()[0].getSettings().latency || 0);
+    const skip = Math.max(0, Math.round((beganAt + latency) * ctx.sampleRate - session.frame));
+    const voice = samples.subarray(skip);
+    if (voice.length < ctx.sampleRate * 0.3) return null;
+    return { start: session.from, blob: encodeWav([voice], ctx.sampleRate) };
+  }
+
+  return {
+    time,
+    playing: () => graph !== null,
+    recording: () => recording !== null,
+    record,
+    finishRecording,
+    toggle: () => (graph ? pause() : start(origin)),
+    stop: () => graph && pause(),
+    seek: (t) => {
+      if (graph) start(Math.max(0, t));
+      else {
+        origin = Math.max(0, t);
+        onChange();
+      }
+    },
+    /** Po změně střihu nebo beatu přehraje dál s novým nastavením. */
+    refresh: () => graph && !recording && start(Math.max(0, time())),
+    /** Hlasitosti se mění plynule za běhu. */
+    updateLevels: () => {
+      if (!graph) return;
+      const { mix } = getProject();
+      const now = audioContext().currentTime;
+      const set = (node, value) => node.gain.setTargetAtTime(value, now, 0.02);
+      set(graph.beatGain, mix.beat);
+      set(graph.voiceGain, mix.voice);
+      set(graph.roomGain, mix.room);
+      graph.takeGains.forEach((node, take) => set(node, take.muted ? 0 : take.volume));
+    },
+  };
+}
+
+/** Vykreslí úsek skladby do WAV. */
+export async function renderSong(project, from, to, fade) {
+  const sampleRate = 44100;
+  const length = to - from;
+  const ctx = new OfflineAudioContext(2, Math.ceil(length * sampleRate), sampleRate);
+  const { out } = connect(ctx, project, 0, from);
+  if (fade) {
+    const fadeLength = Math.min(4, length / 2);
+    out.gain.setValueAtTime(1, length - fadeLength);
+    out.gain.linearRampToValueAtTime(0, length);
+  }
+  const buffer = await ctx.startRendering();
+  return encodeWav([buffer.getChannelData(0), buffer.getChannelData(1)], sampleRate);
+}
