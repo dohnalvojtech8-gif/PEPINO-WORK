@@ -2,7 +2,7 @@
 
 Zápisník na psaní textů do beatu. Podle tempa a žánru ukazuje, kolik slabik patří do každého taktu
 a na kterou dobu, a napsaný text barevně rozdělí na slabiky. K beatu jde nahrát hlas, záběry upravit
-a hotovou skladbu uložit jako WAV.
+a hotovou skladbu uložit jako MP3 nebo WAV.
 
 Statická aplikace bez sestavení, vše je v `public/`.
 
@@ -19,9 +19,14 @@ Statická aplikace bez sestavení, vše je v `public/`.
 | `recorder-worklet.js` | snímání mikrofonu přesně podle hodin zvuku |
 | `drums.js` | hotové sady a vykreslení beatu |
 | `sounds.js` | galerie zvuků; původ a licence v `sounds/CREDITS.md` |
+| `rhythm.js` | role zvuků a navržený rytmus podle žánru |
+| `stretch.js` | přizpůsobení smyček tempu beze změny výšky |
+| `mp3.js`, `mp3-worker.js` | zápis do MP3 na pozadí |
 | `wav.js` | zápis do WAV |
 | `store.js` | ukládání v prohlížeči |
-| `app.js` | obrazovka |
+| `app.js` | studio a přepínání stran |
+| `pages.js` | hlavní strana a seznamy vokálů, beatů, skladeb a textů |
+| `ui.js` | společné drobnosti obrazovek |
 
 ## Odkud se bere tempo
 
@@ -33,3 +38,7 @@ Hlas jde spojit jen s nahraným souborem nebo vestavěným beatem, protože zvuk
 číst nesmí.
 
 Texty, záběry a nahrané beaty zůstávají jen v prohlížeči daného zařízení.
+
+## Cizí kód
+
+`public/vendor/lamejs` je nezměněný [@breezystack/lamejs 1.2.7](https://www.npmjs.com/package/@breezystack/lamejs) (LGPL-3.0).

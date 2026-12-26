@@ -37,6 +37,10 @@ function withFiles(mode, action) {
   });
 }
 
-export const saveBlob = (id, blob) => withFiles('readwrite', (s) => s.put(blob, id));
+export function saveBlob(id, blob) {
+  // Požádá prohlížeč, ať nahrávky sám nemaže, když dochází místo.
+  navigator.storage?.persist?.().catch(() => {});
+  return withFiles('readwrite', (s) => s.put(blob, id));
+}
 export const loadBlob = (id) => withFiles('readonly', (s) => s.get(id));
 export const deleteBlob = (id) => withFiles('readwrite', (s) => s.delete(id));

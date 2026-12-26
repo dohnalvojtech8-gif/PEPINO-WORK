@@ -123,18 +123,14 @@ const names = new Map(Object.values(GALLERY).flat().map((s) => [s.id, s.name]));
 export const soundName = (id, own = []) => names.get(id) ?? own.find((s) => s.id === id)?.name ?? 'Chybějící zvuk';
 export const isBuiltIn = (id) => names.has(id);
 
-/** Načítá zvuky až při prvním použití. `loadOwn(id)` vrací Blob vlastního zvuku. */
+/** Načítá zvuky až při prvním použití. `loadOwn(id)` vrací AudioBuffer vlastního zvuku. */
 export function createSoundLoader(decode, loadOwn) {
   const loading = new Map();
   return {
     get(id) {
       if (!loading.has(id)) {
         const load = async () => {
-          if (!isBuiltIn(id)) {
-            const blob = await loadOwn(id);
-            if (!blob) throw new Error('Vlastní zvuk už v prohlížeči není.');
-            return decode(await blob.arrayBuffer());
-          }
+          if (!isBuiltIn(id)) return loadOwn(id);
           const response = await fetch(`sounds/${id}.wav`);
           if (!response.ok) throw new Error('Zvuk se nepodařilo stáhnout.');
           return decode(await response.arrayBuffer());

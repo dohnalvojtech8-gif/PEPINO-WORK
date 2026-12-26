@@ -1,6 +1,7 @@
 // Vestavěné a vlastní beaty: řady zvuků v šestnáctinách, x = úder.
 //
-// Beat: { tracks: [{ sound, steps, volume, pitch }] }, steps má 16 nebo 32 znaků (1 nebo 2 takty).
+// Beat: { tracks: [{ sound, steps, volume, pitch, fit }] }, steps má 16, 32 nebo 64 znaků (1, 2 nebo 4 takty).
+// fit = smyčka se přizpůsobí tempu.
 
 const kit = (name, ...rows) => ({
   name,
@@ -48,14 +49,14 @@ export function trackHits(steps, total) {
   return hits;
 }
 
-/** Vykreslí beat do smyčky, která na sebe plynule navazuje. `getSound(id)` vrací Promise<AudioBuffer>. */
+/** Vykreslí beat do smyčky, která na sebe plynule navazuje. `getSound(track)` vrací Promise<AudioBuffer>. */
 export async function renderDrums(beat, bpm, sampleRate, getSound) {
   const stepSeconds = 15 / bpm;
   const steps = beatSteps(beat);
   const loopFrames = Math.round(steps * stepSeconds * sampleRate);
   const loopSeconds = loopFrames / sampleRate;
   // Chybějící zvuk umlčí jen svou řadu.
-  const sounds = await Promise.all(beat.tracks.map((t) => getSound(t.sound).catch(() => null)));
+  const sounds = await Promise.all(beat.tracks.map((t) => getSound(t).catch(() => null)));
   const longest = Math.max(0, ...sounds.map((s, i) => (s ? s.duration / 2 ** (beat.tracks[i].pitch / 12) : 0)));
   const copies = 1 + Math.ceil(longest / loopSeconds);
   const ctx = new OfflineAudioContext(1, loopFrames * copies, sampleRate);

@@ -1,7 +1,8 @@
 // Přehrávání beatu spolu s hlasem, nahrávání a vykreslení hotové skladby.
 //
 // Projekt: { beat: AudioBuffer|null, loop, bpm, end, repeat,
-//            takes: [{ buffer, start, trimStart, trimEnd, volume, muted, dry }],  (dry = bez úprav hlasu)
+//            takes: [{ buffer, start, trimStart, trimEnd, repeat, volume, muted, dry }],
+//            (dry = bez úprav hlasu, repeat = kolikrát za sebou)
 //            mix: { beat, voice, room } }
 import { encodeWav } from './wav.js';
 
@@ -19,10 +20,12 @@ function sessionType(type) {
   if (navigator.audioSession) navigator.audioSession.type = type;
 }
 
-export const takeSpan = (take) => ({
-  from: take.start + take.trimStart,
-  to: take.start + take.buffer.duration - take.trimEnd,
-});
+/** Délka jednoho zopakování po ořezu. */
+export const passLength = (take) => take.buffer.duration - take.trimStart - take.trimEnd;
+export function takeSpan(take) {
+  const from = take.start + take.trimStart;
+  return { from, to: from + passLength(take) * (take.repeat ?? 1) };
+}
 
 function roomImpulse(ctx) {
   const length = Math.round(ctx.sampleRate * 1.4);
@@ -89,7 +92,12 @@ function connect(ctx, project, when, from) {
     source.buffer = take.buffer;
     const node = gain(take.muted ? 0 : take.volume, take.dry ? out : voiceIn);
     source.connect(node);
-    source.start(when + begin - from, begin - take.start, span.to - begin);
+    if (take.repeat > 1) {
+      source.loop = true;
+      source.loopStart = take.trimStart;
+      source.loopEnd = take.buffer.duration - take.trimEnd;
+    }
+    source.start(when + begin - from, take.trimStart + ((begin - span.from) % passLength(take)), span.to - begin);
     sources.push(source);
     takeGains.set(take, node);
   }
@@ -261,23 +269,28 @@ export function createEngine(getProject, onChange) {
   };
 }
 
-let preview = null;
-/** Krátce přehraje jeden zvuk z galerie. */
+const previews = new Map(); // různé zvuky smí znít přes sebe, stejný se spustí znovu
+/** Přehraje jeden zvuk mimo skladbu. */
 export function playSample(buffer, volume = 0.8, pitch = 0) {
   const ctx = audioContext();
   ctx.resume();
-  preview?.stop();
+  previews.get(buffer)?.stop();
   const source = ctx.createBufferSource();
   const gain = ctx.createGain();
   source.buffer = buffer;
   source.playbackRate.value = 2 ** (pitch / 12);
   gain.gain.value = volume;
   source.connect(gain).connect(ctx.destination);
+  source.onended = () => previews.get(buffer) === source && previews.delete(buffer);
   source.start();
-  preview = source;
+  previews.set(buffer, source);
+}
+export function stopSamples() {
+  previews.forEach((source) => source.stop());
+  previews.clear();
 }
 
-/** Vykreslí úsek skladby do WAV. */
+/** Vykreslí úsek skladby do AudioBufferu. */
 export async function renderSong(project, from, to, fade) {
   const sampleRate = 44100;
   const length = to - from;
@@ -288,6 +301,5 @@ export async function renderSong(project, from, to, fade) {
     out.gain.setValueAtTime(1, length - fadeLength);
     out.gain.linearRampToValueAtTime(0, length);
   }
-  const buffer = await ctx.startRendering();
-  return encodeWav([buffer.getChannelData(0), buffer.getChannelData(1)], sampleRate);
+  return ctx.startRendering();
 }

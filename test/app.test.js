@@ -6,6 +6,8 @@ import { detectTempo, tapTempo } from '../public/tempo.js';
 import { existsSync, readdirSync } from 'node:fs';
 import { KITS, beatSteps } from '../public/drums.js';
 import { GALLERY, isBuiltIn } from '../public/sounds.js';
+import { arrange, guessRole, roleOf, suggestSteps } from '../public/rhythm.js';
+import { planFit, stretch } from '../public/stretch.js';
 import { parseLink } from '../public/sources.js';
 
 test('česká slova', () => {
@@ -90,4 +92,46 @@ test('galerie a sady', () => {
       assert.equal(t.steps.length, beatSteps(kit), `${kit.name}: ${t.sound}`);
     }
   }
+});
+
+test('navržený rytmus', () => {
+  for (const kit of Object.keys(KITS)) {
+    for (const { id } of Object.values(GALLERY).flat()) {
+      for (const total of [16, 32, 64]) {
+        const steps = suggestSteps(roleOf(id), kit, total);
+        assert.equal(steps.length, total);
+        assert.match(steps, /^[x.]+$/);
+      }
+    }
+  }
+  assert.equal(suggestSteps('snare', 'boombap', 16), '....x.......x...');
+  const messy = { tracks: [{ sound: 'sn_dub', steps: 'xxx.............', volume: 1.2, pitch: 3 }] };
+  assert.deepEqual(arrange(messy, 'four', []).tracks[0], { sound: 'sn_dub', steps: '....x.......x...', volume: 0.75, pitch: 3, fit: false });
+  const tone = (f, seconds) => Float32Array.from({ length: 44100 * seconds }, (_, i) => Math.sin((2 * Math.PI * f * i) / 44100));
+  assert.equal(guessRole(tone(60, 0.4), 44100, 1.6), 'kick');
+  assert.equal(guessRole(tone(9000, 0.1), 44100, 1.6), 'hat');
+  assert.equal(guessRole(tone(60, 3), 44100, 1.6), 'loop');
+});
+
+test('smyčka se přizpůsobí tempu', () => {
+  const near = (a, b, tolerance, note) => assert.ok(Math.abs(a - b) <= tolerance, `${note}: ${a} místo ${b}`);
+  // Krátká smyčka: 2 takty v 90 BPM do 100 BPM
+  const [short, sr] = drums(90, (2 * 240) / 90, 0);
+  const plan = planFit(short, sr, 100);
+  assert.equal(plan.bars, 2);
+  // Delší nahrávka v 84 BPM s úvodním tichem do 90 BPM
+  const [long] = drums(84, 30, 0.5);
+  const fit = planFit(long, sr, 90);
+  near(fit.from, 0.5, 0.04, 'začátek');
+  const part = long.slice(Math.round(fit.from * sr), Math.round((fit.from + fit.seconds) * sr));
+  const length = Math.round(((fit.bars * 240) / 90) * sr);
+  const [out] = stretch([part], length);
+  assert.equal(out.length, length);
+  near(detectTempo(out, sr).bpm, 90, 0.2, 'tempo');
+  // Výška tónu zůstane
+  const tone = Float32Array.from({ length: sr * 3 }, (_, i) => Math.sin((2 * Math.PI * 440 * i) / sr));
+  const [longer] = stretch([tone], Math.round(sr * 3.6));
+  let crossings = 0;
+  for (let i = sr; i < 2 * sr; i++) if (longer[i - 1] < 0 && longer[i] >= 0) crossings++;
+  near(crossings, 440, 3, 'výška');
 });
