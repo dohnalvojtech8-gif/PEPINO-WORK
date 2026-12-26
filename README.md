@@ -25,6 +25,7 @@ Statická aplikace bez sestavení, vše je v `public/`.
 | `wav.js` | zápis do WAV |
 | `store.js` | ukládání v prohlížeči |
 | `app.js` | studio a přepínání stran |
+| `live.js` | živý text, který se vybarvuje podle beatu |
 | `pages.js` | hlavní strana a seznamy vokálů, beatů, skladeb a textů |
 | `ui.js` | společné drobnosti obrazovek |
 

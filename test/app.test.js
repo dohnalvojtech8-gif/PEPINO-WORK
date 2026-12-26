@@ -8,6 +8,7 @@ import { KITS, beatSteps } from '../public/drums.js';
 import { GALLERY, isBuiltIn } from '../public/sounds.js';
 import { arrange, guessRole, roleOf, suggestSteps } from '../public/rhythm.js';
 import { planFit, stretch } from '../public/stretch.js';
+import { timeSyllables } from '../public/live.js';
 import { parseLink } from '../public/sources.js';
 
 test('česká slova', () => {
@@ -134,4 +135,13 @@ test('smyčka se přizpůsobí tempu', () => {
   let crossings = 0;
   for (let i = sr; i < 2 * sr; i++) if (longer[i - 1] < 0 && longer[i] >= 0) crossings++;
   near(crossings, 440, 3, 'výška');
+});
+
+test('časy slabik v živém textu', () => {
+  const parts = timeSyllables('Jdu v noci, k tobě!', {}, 8);
+  assert.equal(parts.map((p) => p.text).join(''), 'Jdu v noci, k tobě!');
+  assert.deepEqual(parts.map((p) => p.text), ['Jdu ', 'v no', 'ci, ', 'k to', 'bě!']);
+  assert.deepEqual(parts.map((p) => p.from), [0, 0.125, 0.25, 0.375, 0.5]);
+  assert.deepEqual(parts.map((p) => p.beat), [0, 0, 1, 1, 2]);
+  assert.equal(timeSyllables('jedna dvě tři čtyři pět šest', {}, 4).at(-1).to, 1);
 });

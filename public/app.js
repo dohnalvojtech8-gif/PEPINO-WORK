@@ -9,8 +9,9 @@ import { arrange, guessRole, roleOf, suggestSteps, suggestedVolume } from './rhy
 import { LOOP_SECONDS, planFit, soundStart, stretch } from './stretch.js';
 import { encodeMp3 } from './mp3.js';
 import { encodeWav } from './wav.js';
-import { $, clockText, decimal, el, fileName, offerBlob, uid } from './ui.js';
+import { $, clockText, decimal, el, fileName, offerBlob, onScrub, seekBar, uid } from './ui.js';
 import { createPages } from './pages.js';
+import { createLive, keepAwake } from './live.js';
 import { deleteBlob, loadBlob, loadState, saveBlob, saveState } from './store.js';
 
 const syllableWord = (n) => (n === 1 ? 'slabika' : n > 1 && n < 5 ? 'slabiky' : 'slabik');
@@ -405,6 +406,7 @@ function drawSource(status) {
       spotify: 'Spotify tempo skladeb nepředává, takže ho vyťukej. Celou skladbu pustí jen přihlášeným, jinak hraje ukázka.',
     }[type];
   $('link').value = song.beat.url ?? '';
+  $('text-beat').textContent = `Text se ukládá sám a hraje s beatem: ${beatLabel()}.`;
 }
 
 // --- Tempo, žánr, hustota ------------------------------------------------
@@ -538,6 +540,7 @@ function drawLyrics() {
   );
   rows.forEach(drawRow);
   rows.forEach((r) => fitHeight(r.area));
+  if (document.body.dataset.tab === 'live') drawLive();
 }
 
 function makeRow(part, index) {
@@ -678,6 +681,73 @@ for (const type of ['verse', 'chorus']) {
   };
 }
 
+// --- Živý text -----------------------------------------------------------------
+
+const live = createLive($('live-lines'), (index) => seekTo(song.offset + index * barSeconds(song.bpm)));
+
+function beatLabel() {
+  const { type, name } = song.beat;
+  if (type === 'file') return name;
+  if (type === 'youtube') return 'video z YouTube';
+  if (type === 'spotify') return 'skladba ze Spotify';
+  return song.pattern ? 'tvůj beat ze studia' : `sada ${KITS[kitKey()].name}`;
+}
+
+function trailingEmpty(part) {
+  let n = 0;
+  while (n < part.bars.length && !part.bars.at(-1 - n).trim()) n++;
+  return n;
+}
+
+function drawLive() {
+  live.build(song.parts.flatMap((p) => p.bars), state.custom, target());
+  $('live-lines').style.setProperty('--size', `${state.liveSize ?? 30}px`);
+  // Prázdné takty na úplném konci nikoho nezdrží.
+  const written = song.parts.findLastIndex((p) => p.bars.some((b) => b.trim()));
+  $('drop-empty').hidden = !song.parts.slice(0, written).some(trailingEmpty);
+}
+
+function startLive() {
+  showTab('live');
+  if ($('play').disabled) return;
+  const start = song.offset + live.first() * barSeconds(song.bpm);
+  if (mixable()) return engine.playCounted(start);
+  // U přehrávače YouTube a Spotify odpočet přidat nejde, začneme o takt dřív.
+  seekTo(start - barSeconds(song.bpm));
+  if (!player().playing()) player().toggle();
+}
+$('go-live').onclick = startLive;
+$('pick-beat').onclick = () => go('beaty');
+$('live-back').onclick = () => {
+  if (!engine.recording()) player()?.stop();
+  showTab('text');
+};
+for (const [id, by] of [['live-smaller', -4], ['live-bigger', 4]]) {
+  $(id).onclick = () => {
+    state.liveSize = Math.max(18, Math.min(62, (state.liveSize ?? 30) + by));
+    save();
+    $('live-lines').style.setProperty('--size', `${state.liveSize}px`);
+  };
+}
+$('drop-empty').onclick = () => {
+  const owner = song;
+  const before = song.parts;
+  song.parts = song.parts
+    .map((p) => ({ ...p, bars: p.bars.slice(0, p.bars.length - trailingEmpty(p)) }))
+    .filter((p) => p.bars.length);
+  const redraw = () => {
+    save();
+    if (owner !== song) return;
+    drawLyrics();
+    drawMix();
+  };
+  redraw();
+  toast('Prázdné takty jsou pryč, sloky jdou hned za sebou.', () => {
+    owner.parts = before;
+    redraw();
+  });
+};
+
 $('title').oninput = () => {
   song.title = $('title').value;
   save();
@@ -762,7 +832,7 @@ function drawMix() {
   $('studio').hidden = !mixable();
   $('mix-note').textContent = mixable()
     ? song.takes.length
-      ? 'Klepnutím do pásu se posuneš na jiné místo skladby.'
+      ? 'Tažením po pásu nebo posuvníkem dole skladbu přetočíš.'
       : 'Nasaď si sluchátka a dole klepni na Nahrát hlas. Po čtyřech ťuknutích se rozjede beat a nahráváš.'
     : 'Do skladby jde spojit jen beat ze souboru nebo vestavěný beat. Zvuk z YouTube a Spotify aplikace číst nesmí, takže k němu můžeš psát a zkoušet, ale ne nahrávat. Soubor s beatem přidáš v části Beat.';
   if (!mixable()) return;
@@ -805,6 +875,7 @@ function drawLanes() {
   $('mix-to').value = to;
   $('from-out').textContent = clockText(from);
   $('to-out').textContent = clockText(to);
+  drawPosition(); // délka skladby se mohla změnit
 }
 
 function staleResult() {
@@ -1046,11 +1117,20 @@ $('mix-fade').onchange = (e) => {
   staleResult();
 };
 
-$('timeline').onclick = (e) => {
-  if (engine.recording()) return;
-  const box = $('timeline').getBoundingClientRect();
-  engine.seek(((e.clientX - box.left) / box.width) * songLength());
-};
+let draggingTimeline = false;
+const playheadAt = (share) => ($('playhead').style.left = `${Math.min(1, Math.max(0, share)) * 100}%`);
+onScrub($('timeline'), {
+  enabled: () => !engine.recording(),
+  onMove: (share) => {
+    draggingTimeline = true;
+    playheadAt(share);
+  },
+  onDrop: (share) => {
+    draggingTimeline = false;
+    if (share === null) drawPosition();
+    else seekTo(share * songLength());
+  },
+});
 
 const toWav = (buffer) => encodeWav(channelsOf(buffer), buffer.sampleRate);
 /** Z AudioBufferu nebo uložené nahrávky udělá MP3. */
@@ -1494,6 +1574,15 @@ $('delete-sound').onclick = () => {
 
 // --- Ovládání dole -----------------------------------------------------------
 
+const playLength = () => (mixable() ? songLength() : (external?.length() ?? 0));
+function seekTo(time) {
+  if (engine.recording()) return;
+  // Úplný konec by skladbu hned ukončil.
+  player()?.seek(Math.max(0, Math.min(time, playLength() - 0.1)));
+}
+const songBar = seekBar('Poloha ve skladbě', seekTo);
+$('seek').replaceWith(Object.assign(songBar.node, { id: 'seek' }));
+
 function drawTransport() {
   const live = engine.recording();
   const playing = player()?.playing() ?? false;
@@ -1504,7 +1593,9 @@ function drawTransport() {
   for (const id of ['songs', 'new-song', 'delete-song', 'use-drums', 'file', 'export', 'bpm', 'bpm-up', 'bpm-down', 'bpm-half', 'bpm-double', 'tap', 'to-song', 'export-wav', 'layer-file'])
     $(id).disabled = live;
   $('link-form').querySelector('button').disabled = live;
-  $('text-start').hidden = live || !playing;
+  $('text-start').disabled = live || !playing;
+  songBar.input.disabled = live;
+  keepAwake(playing && document.body.dataset.tab === 'live');
   $('genres').inert = $('density').inert = $('sequencer').inert = live;
   if (playing) requestAnimationFrame(tick);
   else drawPosition();
@@ -1588,7 +1679,7 @@ async function finishTake() {
   saveNow();
   staleResult();
   drawMix();
-  showTab('mix');
+  if (document.body.dataset.tab !== 'live') showTab('mix');
   toast(kept ? 'Nahráno. Poslechni si to tlačítkem Pustit.' : 'Nahráno, ale do paměti prohlížeče se to nevešlo. Vytvoř skladbu hned, jinak o hlas přijdeš.');
 }
 
@@ -1597,15 +1688,23 @@ let lit = { row: null, chip: null };
 function drawPosition() {
   const source = player();
   const playing = source?.playing() ?? false;
-  const t = source?.time() ?? 0;
+  const countIn = mixable() ? engine.countIn() : 0;
+  const countBeats = Math.ceil((countIn * song.bpm) / 60);
+  // Během odpočtu stojíme na místě, odkud se začne.
+  const t = (source?.time() ?? 0) + countIn;
   const position = (t - song.offset) / barSeconds(song.bpm);
   const inBar = position - Math.floor(position);
   const beat = Math.floor(inBar * 4);
-  [...$('lights').children].forEach((light, i) => light.classList.toggle('on', playing && i === beat));
-  $('clock').textContent = t < 0 ? `Za ${Math.ceil((-t * song.bpm) / 60)}` : clockText(t);
-  $('playhead').style.left = `${Math.min(100, (Math.max(0, t) / (songLength() || 1)) * 100)}%`;
+  [...$('lights').children].forEach((light, i) => light.classList.toggle('on', playing && i === (countIn ? (4 - countBeats) % 4 : beat)));
+  songBar.show(t, playLength(), countBeats ? `Za ${countBeats}` : clockText(t));
+  if (!draggingTimeline) playheadAt(t / (songLength() || 1));
 
-  const row = playing && t >= 0 ? (rows[Math.floor(position + 1e-6)] ?? null) : null;
+  if (document.body.dataset.tab === 'live') {
+    const rest = live.show(position);
+    $('live-count').textContent = countBeats ? `Začínáš za ${countBeats}` : rest ? `Začínáš za ${rest}` : '';
+  }
+
+  const row = playing && !countIn ? (rows[Math.floor(position + 1e-6)] ?? null) : null;
   let chip = null;
   if (row) {
     const group = row.beats.children[beat];
@@ -1625,7 +1724,7 @@ function drawPosition() {
   }
   lit = { row, chip };
 
-  const step = playing && song.beat.type === 'drums' && t >= 0 ? Math.floor((t * song.bpm) / 15 + 1e-6) % beatSteps(currentBeat()) : -1;
+  const step = playing && song.beat.type === 'drums' && !countIn ? Math.floor((t * song.bpm) / 15 + 1e-6) % beatSteps(currentBeat()) : -1;
   if (step !== litStep) {
     litStep = step;
     stepButtons.forEach((b) => b.node.classList.toggle('on', b.step === step));
@@ -1778,6 +1877,11 @@ function showTab(name) {
   document.body.dataset.tab = name;
   document.querySelectorAll('#tabs button').forEach((b) => (b.ariaPressed = String(b.dataset.tab === name)));
   if (name === 'text') rows.forEach((r) => fitHeight(r.area)); // skrytá pole nemají výšku
+  if (name === 'live') {
+    drawLive();
+    scrollTo(0, 0);
+    drawPosition();
+  }
 }
 document.querySelectorAll('#tabs button').forEach((b) => (b.onclick = () => showTab(b.dataset.tab)));
 addEventListener('resize', () => rows.forEach((r) => fitHeight(r.area)));

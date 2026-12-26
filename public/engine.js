@@ -110,19 +110,24 @@ export function createEngine(getProject, onChange) {
   let origin = 0;
   let timer = null;
   let recording = null;
+  let clicks = null;
+  let counted = false; // přehrávání začalo odpočtem
 
   const time = () => (graph ? origin + audioContext().currentTime - startedAt : origin);
 
   function silence() {
     if (!graph) return;
+    clicks?.disconnect(); // nedohraný odpočet
+    clicks = null;
     clearInterval(timer);
     graph.sources.forEach((s) => s.stop());
     graph.out.disconnect();
     graph = null;
   }
 
-  function start(from, delay = 0.06) {
+  function start(from, delay = 0.06, withCount = false) {
     silence();
+    counted = withCount;
     const ctx = audioContext();
     ctx.resume();
     origin = from;
@@ -142,7 +147,7 @@ export function createEngine(getProject, onChange) {
   }
 
   function pause() {
-    const t = Math.max(0, time());
+    const t = Math.max(0, time(), counted ? origin : 0);
     silence();
     origin = t;
     onChange();
@@ -154,7 +159,7 @@ export function createEngine(getProject, onChange) {
     osc.frequency.value = high ? 1500 : 1000;
     gain.gain.setValueAtTime(0.4, when);
     gain.gain.exponentialRampToValueAtTime(0.001, when + 0.06);
-    osc.connect(gain).connect(ctx.destination);
+    osc.connect(gain).connect(clicks);
     osc.start(when);
     osc.stop(when + 0.07);
   }
@@ -192,9 +197,19 @@ export function createEngine(getProject, onChange) {
       session.frame ??= data.frame;
       session.chunks.push(data.samples);
     };
+    startCounted(from);
+  }
+
+  /** Čtyři ťuknutí v tempu a pak teprve začátek. */
+  function startCounted(from) {
+    silence();
+    const ctx = audioContext();
+    ctx.resume();
     const beat = 60 / getProject().bpm;
+    clicks = ctx.createGain();
+    clicks.connect(ctx.destination);
     for (let i = 0; i < 4; i++) click(ctx, ctx.currentTime + 0.15 + i * beat, i === 0);
-    start(from, 0.15 + 4 * beat);
+    start(from, 0.15 + 4 * beat, true);
   }
 
   function closeMic(session) {
@@ -232,8 +247,11 @@ export function createEngine(getProject, onChange) {
     time,
     playing: () => graph !== null,
     recording: () => recording !== null,
+    /** Sekundy do konce odpočtu. */
+    countIn: () => (counted && graph ? Math.max(0, startedAt - audioContext().currentTime) : 0),
     record,
     finishRecording,
+    playCounted: startCounted,
     toggle: () => (graph ? pause() : start(origin)),
     stop: () => graph && pause(),
     seek: (t) => {
@@ -244,7 +262,7 @@ export function createEngine(getProject, onChange) {
       }
     },
     /** Po změně střihu nebo beatu přehraje dál s novým nastavením. */
-    refresh: () => graph && !recording && start(Math.max(0, time())),
+    refresh: () => graph && !recording && start(Math.max(0, time(), counted ? origin : 0)),
     /** Vymění upravený beat ve stejném tempu bez přerušení. */
     swapBeat: () => {
       if (!graph || recording) return;

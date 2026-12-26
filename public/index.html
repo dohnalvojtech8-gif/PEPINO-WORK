@@ -131,6 +131,11 @@
 
   <section id="text" class="tab" aria-labelledby="title">
     <input id="title" aria-label="Název textu" placeholder="Název" autocomplete="off">
+    <div id="live-card">
+      <p id="text-beat"></p>
+      <button id="go-live">Spustit živě s beatem</button>
+      <button id="pick-beat">Vybrat beat</button>
+    </div>
     <p id="guide"></p>
     <div id="legend" aria-label="Barvy čtyř dob taktu"><span>1. doba</span><span>2. doba</span><span>3. doba</span><span>4. doba</span></div>
     <div id="lyrics"></div>
@@ -140,6 +145,17 @@
       <button id="copy">Kopírovat text</button>
       <button id="delete-song">Smazat text</button>
     </div>
+  </section>
+
+  <section id="live" class="tab" aria-label="Živý text">
+    <div id="live-top">
+      <button id="live-back">Zpět k textu</button>
+      <output id="live-count"></output>
+      <button id="live-smaller" aria-label="Menší písmo">A−</button>
+      <button id="live-bigger" aria-label="Větší písmo">A+</button>
+    </div>
+    <div id="live-lines"></div>
+    <button id="drop-empty">Vynechat prázdné takty na konci slok</button>
   </section>
 
   <section id="mix" class="tab" aria-labelledby="mix-h">
@@ -174,10 +190,10 @@
 <div id="toast" role="status" hidden><span></span><button></button></div>
 
 <footer>
+  <div id="seek"></div>
   <button id="play" class="main">Pustit</button>
   <button id="rec">Nahrát hlas</button>
   <div id="lights" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
-  <output id="clock">0:00</output>
   <button id="text-start">Text začíná teď</button>
 </footer>
 

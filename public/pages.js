@@ -175,6 +175,7 @@ export function createPages(app) {
               `${GENRES[song.genre].name}, ${decimal(song.bpm)} BPM, ${plural(lines.length, 'řádek', 'řádky', 'řádků')}`,
               [
                 ['Otevřít', open],
+                ['Živě', () => app.openInStudio(song, 'live')],
                 ['Přejmenovat', rename(song, 'title')],
                 ['Smazat', () => app.deleteSong(song)],
               ],
@@ -207,7 +208,8 @@ export function createPages(app) {
     has: (view) => view in pages,
     show(view) {
       shown = view;
-      $('page-body').replaceChildren(); // zastaví, co na minulé stránce hrálo
+      document.querySelectorAll('audio').forEach((a) => a.pause());
+      $('page-body').replaceChildren();
       draw();
     },
     /** Překreslí seznam po změně dat. */

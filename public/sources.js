@@ -1,5 +1,5 @@
 // Vložené přehrávače YouTube a Spotify.
-// Každý má: time() v sekundách, playing(), toggle(), seek(), stop(), destroy().
+// Každý má: time() v sekundách, playing(), length(), toggle(), seek(), stop(), destroy().
 
 export function parseLink(input) {
   const text = input.trim();
@@ -65,6 +65,7 @@ export async function youtubeSource(host, id, { onChange, onError }) {
   });
   return {
     time: () => (ready ? player.getCurrentTime() : 0),
+    length: () => (ready && player.getDuration()) || 0,
     playing: () => isPlaying,
     toggle: () => ready && (isPlaying ? player.pauseVideo() : player.playVideo()),
     seek: (t) => ready && player.seekTo(t, true),
@@ -78,6 +79,7 @@ export async function spotifySource(host, uri, { onChange }) {
   const slot = document.createElement('div');
   host.replaceChildren(slot);
   let position = 0;
+  let length = 0;
   let stamp = 0;
   let isPlaying = false;
   const controller = await new Promise((resolve) =>
@@ -85,6 +87,7 @@ export async function spotifySource(host, uri, { onChange }) {
   );
   controller.addListener('playback_update', ({ data }) => {
     position = data.position / 1000;
+    length = data.duration / 1000 || 0;
     stamp = performance.now();
     const now = !data.isPaused && !data.isBuffering;
     if (now !== isPlaying) {
@@ -95,6 +98,7 @@ export async function spotifySource(host, uri, { onChange }) {
   return {
     // Spotify hlásí polohu jen občas, mezi hlášeními ji dopočítáváme.
     time: () => position + (isPlaying ? (performance.now() - stamp) / 1000 : 0),
+    length: () => length,
     playing: () => isPlaying,
     toggle: () => controller.togglePlay(),
     seek: (t) => controller.seek(Math.round(t)),

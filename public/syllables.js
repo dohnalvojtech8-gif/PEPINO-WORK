@@ -96,18 +96,21 @@ export function splitWord(word, custom = {}) {
   return parts;
 }
 
-/** Slabiky celého řádku: [{ text, word }]. Předložky v, k, s, z se váží k dalšímu slovu. */
+/** Slabiky celého řádku: [{ text, word, start }], start je místo v textu. Předložky v, k, s, z se váží k dalšímu slovu. */
 export function syllabify(line, custom) {
-  const words = line.normalize('NFC').match(/[\p{L}\p{N}'’]+/gu) || [];
   const out = [];
   let prefix = '';
-  for (const word of words) {
+  let prefixStart = 0;
+  for (const { 0: word, index } of line.normalize('NFC').matchAll(/[\p{L}\p{N}'’]+/gu)) {
     if (/^[vkszVKSZ]$/.test(word)) {
+      if (!prefix) prefixStart = index;
       prefix += word + ' ';
       continue;
     }
+    let start = index;
     splitWord(word, custom).forEach((part, i) => {
-      out.push({ text: i ? part : prefix + part, word });
+      out.push({ text: i ? part : prefix + part, word, start: !i && prefix ? prefixStart : start });
+      start += part.length;
     });
     prefix = '';
   }
