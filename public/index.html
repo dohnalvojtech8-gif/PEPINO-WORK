@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Slabikář</title>
+<meta name="description" content="Zápisník na texty, který tě podle beatu vede slabiku po slabice.">
+<meta name="theme-color" content="#1b1720">
+<meta name="apple-mobile-web-app-title" content="Slabikář">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@100..125,400..900&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<section id="home" aria-labelledby="home-h">
+  <h1 id="home-h">Slabikář</h1>
+  <div class="tiles">
+    <button data-go="studio">
+      <svg viewBox="0 0 160 60" aria-hidden="true"><g fill="#17121c"><rect width="34" height="26" rx="5"/><rect x="38" width="26" height="26" rx="5" opacity=".35"/><rect x="68" width="44" height="26" rx="5"/><rect x="116" width="44" height="26" rx="5" opacity=".35"/><rect y="32" width="44" height="26" rx="5" opacity=".35"/><rect x="48" y="32" width="34" height="26" rx="5"/><rect x="86" y="32" width="26" height="26" rx="5" opacity=".35"/><rect x="116" y="32" width="44" height="26" rx="5"/></g></svg>
+      <strong>Jít do studia</strong><span id="tile-studio"></span>
+    </button>
+    <button data-go="vokaly">
+      <svg viewBox="0 0 48 48" aria-hidden="true"><rect x="15" y="2" width="18" height="28" rx="9" fill="#17121c"/><path d="M8 22a16 16 0 0 0 32 0M24 38v8M15 46h18" fill="none" stroke="#17121c" stroke-width="4" stroke-linecap="round"/></svg>
+      <strong>Nahrané vokály</strong><span id="tile-vokaly"></span>
+    </button>
+    <button data-go="beaty">
+      <svg viewBox="0 0 48 48" aria-hidden="true"><path d="M4 18v12M12 8v32M20 16v16M28 3v42M36 13v22M44 19v10" stroke="#17121c" stroke-width="5" stroke-linecap="round"/></svg>
+      <strong>Nahrané beaty</strong><span id="tile-beaty"></span>
+    </button>
+    <button data-go="skladby">
+      <svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="22" fill="#17121c"/><circle cx="24" cy="24" r="14" fill="none" stroke="#93a0ff" stroke-width="1.5"/><circle cx="24" cy="24" r="8" fill="#93a0ff"/><circle cx="24" cy="24" r="2" fill="#17121c"/></svg>
+      <strong>Hotové skladby</strong><span id="tile-skladby"></span>
+    </button>
+    <button data-go="texty">
+      <svg viewBox="0 0 48 48" aria-hidden="true"><path d="M4 8h40M4 19h28M4 30h36M4 41h20" stroke="#17121c" stroke-width="5" stroke-linecap="round"/></svg>
+      <strong>Seznam textů</strong><span id="tile-texty"></span>
+    </button>
+  </div>
+</section>
+
+<section id="page" aria-labelledby="page-title">
+  <button data-go="domu">Domů</button>
+  <h1 id="page-title"></h1>
+  <div id="page-body"></div>
+</section>
+
+<header>
+  <button data-go="domu">Domů</button>
+  <select id="songs" aria-label="Vybrat text"></select>
+  <button id="new-song">Nový text</button>
+</header>
+
+<nav id="tabs" aria-label="Části aplikace">
+  <button data-tab="beat">Beat</button>
+  <button data-tab="sounds">Zvuky</button>
+  <button data-tab="text">Text</button>
+  <button data-tab="mix">Skladba</button>
+</nav>
+
+<!-- Přehrávač je mimo záložky, protože YouTube musí být při hraní vidět. -->
+<div id="player" hidden></div>
+<p id="notice" role="alert" hidden></p>
+
+<main>
+  <section id="beat" class="tab" aria-labelledby="beat-h">
+    <h2 id="beat-h">Beat</h2>
+    <form id="link-form">
+      <label for="link">Odkaz z YouTube nebo Spotify</label>
+      <div class="row">
+        <input id="link" inputmode="url" autocomplete="off" placeholder="https://youtu.be/…">
+        <button class="main">Načíst</button>
+      </div>
+    </form>
+    <div class="row">
+      <label class="button" for="file">Nahrát soubor</label>
+      <input id="file" type="file" accept="audio/*,.mp3,.m4a,.wav,.aac,.ogg,.flac" class="hidden">
+      <button id="use-drums">Vestavěný beat</button>
+      <button id="my-beats">Moje beaty</button>
+    </div>
+    <p id="source-note"></p>
+
+    <h3>Tempo</h3>
+    <div class="tempo">
+      <button id="bpm-down" aria-label="Zpomalit o 1">−</button>
+      <label><input id="bpm" type="number" inputmode="decimal" min="50" max="200" step="any"><span>BPM</span></label>
+      <button id="bpm-up" aria-label="Zrychlit o 1">+</button>
+      <button id="bpm-half">½×</button>
+      <button id="bpm-double">2×</button>
+    </div>
+    <button id="tap">Ťukej do rytmu</button>
+    <p id="tap-note">První ťuk dej na první dobu. Stačí čtyři.</p>
+
+    <h3>Žánr</h3>
+    <div id="genres" class="choices" role="group" aria-label="Žánr"></div>
+    <h3>Kolik slabik</h3>
+    <div id="density" class="choices" role="group" aria-label="Hustota slabik"></div>
+  </section>
+
+  <section id="sounds" class="tab" aria-labelledby="sounds-h">
+    <h2 id="sounds-h">Zvuky</h2>
+    <p id="sounds-note"></p>
+    <div id="categories" role="group" aria-label="Druh zvuku"></div>
+    <div id="pads"></div>
+    <div id="picked" hidden>
+      <strong id="picked-name"></strong>
+      <button id="to-beat" class="main">Přidat do beatu</button>
+      <button id="to-song">Vložit do skladby</button>
+      <button id="delete-sound">Smazat zvuk</button>
+    </div>
+    <label class="button" for="own-sound">Přidat vlastní zvuky</label>
+    <input id="own-sound" type="file" multiple accept="audio/*,.mp3,.m4a,.wav,.aac,.ogg,.flac" class="hidden">
+
+    <div id="sequencer">
+      <h3>Tvůj beat</h3>
+      <p>Klepnutím do políček určíš, kdy zvuk zazní. Barvy jsou čtyři doby taktu.</p>
+      <div id="kits" class="choices" role="group" aria-label="Hotové sady"></div>
+      <div id="pages" class="row" role="group" aria-label="Takt beatu"></div>
+      <div id="tracks"></div>
+      <button id="arrange" class="main">Srovnat beat do rytmu</button>
+      <p>Rozmístí zvuky podle zvolené sady, srovná hlasitosti a smyčky přizpůsobí tempu. Jde to vrátit.</p>
+      <button id="clear-beat">Začít s prázdným beatem</button>
+      <form id="save-beat">
+        <label for="beat-name">Uložit beat</label>
+        <div class="row"><input id="beat-name" autocomplete="off" placeholder="Název beatu"><button>Uložit</button></div>
+      </form>
+    </div>
+  </section>
+
+  <section id="text" class="tab" aria-labelledby="title">
+    <input id="title" aria-label="Název textu" placeholder="Název" autocomplete="off">
+    <div id="live-card">
+      <p id="text-beat"></p>
+      <button id="go-live">Spustit živě s beatem</button>
+      <button id="pick-beat">Vybrat beat</button>
+    </div>
+    <p id="guide"></p>
+    <div id="legend" aria-label="Barvy čtyř dob taktu"><span>1. doba</span><span>2. doba</span><span>3. doba</span><span>4. doba</span></div>
+    <div id="lyrics"></div>
+    <div class="row">
+      <button id="add-verse">Přidat sloku</button>
+      <button id="add-chorus">Přidat refrén</button>
+      <button id="copy">Kopírovat text</button>
+      <button id="delete-song">Smazat text</button>
+    </div>
+  </section>
+
+  <section id="live" class="tab" aria-label="Živý text">
+    <div id="live-top">
+      <button id="live-back">Zpět k textu</button>
+      <output id="live-count"></output>
+      <button id="live-smaller" aria-label="Menší písmo">A−</button>
+      <button id="live-bigger" aria-label="Větší písmo">A+</button>
+    </div>
+    <div id="live-lines"></div>
+    <button id="drop-empty">Vynechat prázdné takty na konci slok</button>
+  </section>
+
+  <section id="mix" class="tab" aria-labelledby="mix-h">
+    <h2 id="mix-h">Skladba</h2>
+    <p id="mix-note"></p>
+    <div id="studio">
+      <div id="timeline"><div id="lanes"></div><div id="playhead"></div></div>
+      <div id="layers">
+        <h3>Přidat vrstvu</h3>
+        <p id="layer-note"></p>
+        <div id="layer-beats" class="row"></div>
+        <label class="button" for="layer-file">Přidat zvukový soubor</label>
+        <input id="layer-file" type="file" accept="audio/*,.mp3,.m4a,.wav,.aac,.ogg,.flac" class="hidden">
+        <button id="align-all">Srovnat všechny vrstvy do rytmu</button>
+      </div>
+      <div id="takes"></div>
+      <h3>Hlasitost</h3>
+      <label class="slider">Beat <input type="range" id="mix-beat" min="0" max="1.2" step="0.01"></label>
+      <label class="slider">Hlas <input type="range" id="mix-voice" min="0" max="2" step="0.01"></label>
+      <label class="slider">Ozvěna hlasu <input type="range" id="mix-room" min="0" max="0.8" step="0.01"></label>
+      <h3>Střih skladby</h3>
+      <label class="slider">Začátek <output id="from-out"></output><input type="range" id="mix-from" min="0" step="0.1"></label>
+      <label class="slider">Konec <output id="to-out"></output><input type="range" id="mix-to" min="0" step="0.1"></label>
+      <label class="check"><input type="checkbox" id="mix-fade"> Na konci zeslabit do ticha</label>
+      <button id="export" class="main">Vytvořit MP3</button>
+      <button id="export-wav">Vytvořit WAV v plné kvalitě</button>
+      <div id="result" class="result" hidden></div>
+    </div>
+  </section>
+</main>
+
+<div id="toast" role="status" hidden><span></span><button></button></div>
+
+<footer>
+  <div id="seek"></div>
+  <button id="play" class="main">Pustit</button>
+  <button id="rec">Nahrát hlas</button>
+  <div id="lights" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+  <button id="text-start">Text začíná teď</button>
+</footer>
+
+<dialog id="word">
+  <form method="dialog">
+    <h2>Rozdělit slovo</h2>
+    <label for="split">Mezi slabiky dej pomlčku</label>
+    <input id="split" autocomplete="off" autocapitalize="off" spellcheck="false">
+    <p id="split-error" role="alert"></p>
+    <div class="row">
+      <button value="save" class="main">Uložit</button>
+      <button value="cancel" type="button" id="split-cancel">Zrušit</button>
+    </div>
+  </form>
+</dialog>
+<dialog id="rename">
+  <form method="dialog">
+    <h2>Přejmenovat</h2>
+    <input id="new-name" aria-label="Nový název" autocomplete="off">
+    <div class="row">
+      <button value="save" class="main">Uložit</button>
+      <button value="cancel" formnovalidate>Zrušit</button>
+    </div>
+  </form>
+</dialog>
+<script type="module" src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,9 @@
+{
+  "name": "slabikar",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "python3 -m http.server 8080 -d public",
+    "test": "node --test"
+  }
+}
